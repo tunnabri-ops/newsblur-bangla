@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- bangla-feeds.opml — ৫টি বাংলা নিউজ ফিড (NewsBlur / FreshRSS / Miniflux-এ import করুন)
+     যাচাই: ২০২৬-১১-২৪-এ ৫টিই HTTP 200 ছিল; ২০২৬-১১-২৫-এ আবার যাচাই করা হয়েছে — ৫টিই HTTP 200।
+     Channel i: /rss ঠিকানাটি 308 redirect দিয়ে /rss.xml-এ যায়, তাই সরাসরি /rss.xml দেওয়া হয়েছে।
+     নোট: bdnews24 আর Daily Star-এর ফিডে HTML entity (&reg;, &bull;) আর কাঁচা JavaScript থাকে বলে
+     কঠোর XML parser-এ সেগুলো fail করে — কিন্তু FreshRSS / NewsBlur / Miniflux-এর মতো আসল
+     ফিড রিডার এগুলো ঠিকমতো পড়ে (২০২৬-১১-২৪-এ FreshRSS/Miniflux-এ এই ৫ ফিডই চলেছে)। -->
+<opml version="2.0">
+  <head>
+    <title>বাংলা নিউজ ফিড — Bangla News Feeds</title>
+    <dateCreated>2026-11-25</dateCreated>
+  </head>
+  <body>
+    <outline text="Prothom Alo" title="Prothom Alo" type="rss" xmlUrl="https://www.prothomalo.com/stories.rss" htmlUrl="https://www.prothomalo.com/" />
+    <outline text="BBC Bengali" title="BBC Bengali" type="rss" xmlUrl="https://feeds.bbci.co.uk/bengali/rss.xml" htmlUrl="https://www.bbc.com/bengali" />
+    <outline text="bdnews24 Bangla" title="bdnews24 Bangla" type="rss" xmlUrl="https://bangla.bdnews24.com/rss" htmlUrl="https://bangla.bdnews24.com/" />
+    <outline text="Daily Star" title="Daily Star" type="rss" xmlUrl="https://www.thedailystar.net/rss.xml" htmlUrl="https://www.thedailystar.net/" />
+    <outline text="Channel i Online" title="Channel i Online" type="rss" xmlUrl="https://www.channelionline.com/rss.xml" htmlUrl="https://www.channelionline.com/" />
+  </body>
+</opml>

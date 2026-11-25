@@ -1,0 +1,176 @@
+# NewsBlur stack — docker-compose.yml
+# Upstream-এর docker-compose.yml থেকে নেওয়া (samuelclay/NewsBlur, master)।
+#
+# ⚠️ গুরুত্বপূর্ণ: এই ফাইল একা চলবে না — NewsBlur-এর অফিসিয়াল উপায় হলো:
+#     git clone https://github.com/samuelclay/NewsBlur.git
+#     cd NewsBlur
+#     make
+#   `make` এই compose ফাইলটাই চালায়, তারপর migration আর setup করে।
+#   নিচের সার্ভিসগুলো upstream compose-এরই কপি — শুধু পাসওয়ার্ডের জায়গায়
+#   নিজের পাসওয়ার্ড বসানোর ব্যবস্থা করা হয়েছে (upstream ফাইলে ডিফল্ট
+#   পাসওয়ার্ড লেখা থাকে, সেটা এখানে কপি করা হয়নি)।
+#
+# সার্ভিস (upstream-এর আসল image/পোর্ট):
+#   web          newsblur/newsblur_python3:latest   :8000
+#   node         newsblur/newsblur_node:latest      :8008
+#   imageproxy   ghcr.io/willnorris/imageproxy:latest :8088
+#   nginx        nginx:1.19.6                       :81  (https://localhost)
+#   postgres     postgres:13.1                      :5434 -> 5432
+#   redis        redis:latest                       :6579
+#   mongo        mongo:4.0                          :29019
+#   elasticsearch docker.elastic.co/elasticsearch/elasticsearch:8.19.6 :9200
+
+services:
+  newsblur_web:
+    hostname: nb.com
+    container_name: newsblur_web
+    image: newsblur/newsblur_python3:latest
+    build:
+      context: .
+      dockerfile: docker/newsblur_base_image.Dockerfile
+    environment:
+      - DOCKERBUILD=True
+      - RUNWITHMAKEBUILD=True
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    depends_on:
+      - newsblur_db_mongo
+      - newsblur_db_postgres
+      - newsblur_db_redis
+      - newsblur_db_elasticsearch
+    ports:
+      - "8000:8000"
+    entrypoint: /bin/sh -c newsblur_web/entrypoint.sh
+    volumes:
+      - ${PWD}:/srv/newsblur
+
+  newsblur_node:
+    container_name: newsblur_node
+    image: newsblur/newsblur_node:latest
+    user: "${CURRENT_UID:-1000}:${CURRENT_GID:-1000}"
+    environment:
+      - NODE_ENV=docker
+      - MONGODB_PORT=29019
+    command: node newsblur.js
+    restart: unless-stopped
+    depends_on:
+      - newsblur_db_mongo
+      - newsblur_db_postgres
+      - newsblur_db_redis
+    ports:
+      - "8008:8008"
+    volumes:
+      - ${PWD}/node:/srv
+      - ${PWD}/node/originals:/srv/originals
+
+  imageproxy:
+    container_name: newsblur_imageproxy
+    image: ghcr.io/willnorris/imageproxy:latest
+    user: "${CURRENT_UID:-1000}:${CURRENT_GID:-1000}"
+    entrypoint: /app/imageproxy -addr 0.0.0.0:8088 -cache /tmp/imageproxy -verbose
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    volumes:
+      - /tmp:/tmp/imageproxy
+
+  nginx:
+    container_name: newsblur_nginx
+    image: nginx:1.19.6
+    restart: unless-stopped
+    ports:
+      - "81:81"
+    depends_on:
+      - newsblur_web
+      - newsblur_node
+      - newsblur_db_postgres
+      - newsblur_db_redis
+      - newsblur_db_mongo
+      - newsblur_db_elasticsearch
+    environment:
+      - DOCKERBUILD=True
+    volumes:
+      - ./docker/nginx/nginx.local.conf:/etc/nginx/conf.d/nginx.conf
+      - ${PWD}:/srv/newsblur
+
+  newsblur_db_postgres:
+    container_name: newsblur_db_postgres
+    image: postgres:13.1
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=newsblur
+      # নিজের পাসওয়ার্ড দিন:  POSTGRES_PASSWORD=আপনার-পাসওয়ার্ড docker compose up
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-change-me-before-use}
+    ports:
+      - "5434:5432"
+    volumes:
+      - ./docker/volumes/postgres:/var/lib/postgresql/data
+
+  newsblur_db_redis:
+    container_name: newsblur_db_redis
+    image: redis:latest
+    ports:
+      - "6579:6579"
+    restart: unless-stopped
+    volumes:
+      - ./docker/redis/redis.conf:/etc/redis/redis.conf
+      - ./docker/redis/redis_server.conf:/usr/local/etc/redis/redis_replica.conf
+      - ./docker/volumes/redis:/data
+    command: redis-server /etc/redis/redis.conf --port 6579
+
+  newsblur_db_elasticsearch_permissions:
+    container_name: newsblur_db_elasticsearch_permissions
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.6
+    user: root
+    entrypoint: ["chown", "-R", "1000:0", "/usr/share/elasticsearch/data"]
+    restart: "no"
+    volumes:
+      - ./docker/volumes/elasticsearch:/usr/share/elasticsearch/data
+
+  newsblur_db_elasticsearch:
+    container_name: newsblur_db_elasticsearch
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.6
+    depends_on:
+      newsblur_db_elasticsearch_permissions:
+        condition: service_completed_successfully
+    mem_limit: 2g
+    mem_reservation: 512m
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+      - cluster.routing.allocation.disk.threshold_enabled=false
+      - xpack.security.enabled=false
+      - bootstrap.memory_lock=false
+      - indices.breaker.total.use_real_memory=false
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - ./docker/volumes/elasticsearch:/usr/share/elasticsearch/data
+      - ./config/elasticsearch/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml
+
+  newsblur_db_mongo:
+    container_name: newsblur_db_mongo
+    image: mongo:4.0
+    restart: unless-stopped
+    ports:
+      - "29019:29019"
+    command: mongod --port 29019 --wiredTigerEngineConfigString="checkpoint=(wait=60),file_manager=(close_idle_time=0)"
+    volumes:
+      - ./docker/volumes/db_mongo:/data/db:delegated
+
+  task_celery:
+    container_name: newsblur_celery
+    image: newsblur/newsblur_python3
+    user: "${CURRENT_UID:-1000}:${CURRENT_GID:-1000}"
+    command: "celery worker -A newsblur_web -B --loglevel=INFO"
+    restart: unless-stopped
+    volumes:
+      - ${PWD}:/srv/newsblur
+    environment:
+      - DOCKERBUILD=True
+
+  # বাদ দেওয়া হয়েছে (upstream-এ আছে, চালাতে হলে যোগ করুন):
+  #   dejavu (Elasticsearch UI, :1358), newsblur_mcp (:8099), haproxy
